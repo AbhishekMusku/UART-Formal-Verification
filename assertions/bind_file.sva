@@ -1,0 +1,8 @@
+
+bind uart_wrapper.UART_TX_INST transmitter_sva assert_i(.*);
+bind uart_wrapper.UART_RX_INST receiver_sva assert_i(.*);
+bind uart_wrapper wrapper_sva assert_i(.*);
+
+
+
+

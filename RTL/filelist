@@ -1,0 +1,8 @@
+../RTL/uart_wrapper.sv
+../RTL/uart_tx.sv
+../RTL/uart_rx.sv
+../RTL/transmitter_sva.sva
+../RTL/receiver_sva.sva
+../RTL/wrapper_sva.sva
+../RTL/bind_file.sva
+

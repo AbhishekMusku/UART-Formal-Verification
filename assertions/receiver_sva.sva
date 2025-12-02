@@ -1,0 +1,124 @@
+module receiver_sva  #(parameter CLKS_PER_BIT = 87)(
+  input        i_Clock,
+  input        rst,         // Active low asynchronous reset
+  input        r_Rx_Data,
+  input        i_Rx_Serial,
+  input logic [7:0] r_Clock_Count,
+  input logic [2:0] r_Bit_Index,
+  input logic [7:0] r_Rx_Byte,
+  input r_Rx_DV,
+  input o_Rx_DV,
+  input logic [7:0] o_Rx_Byte,
+  input [2:0]  r_SM_Main);
+
+
+/////////////////////////// Immediate Assertions /////////////////////////////////////
+
+    // Ensure FSM is always in a valid state
+    always @(posedge i_Clock) begin
+      assert (r_SM_Main == 3'b000 || r_SM_Main == 3'b001 || r_SM_Main == 3'b010 ||
+              r_SM_Main == 3'b011 || r_SM_Main == 3'b100);
+    end
+
+
+    // Ensure data valid signal is asserted in cleanup state
+    always @(posedge i_Clock) begin
+      if (r_SM_Main == 3'b100) begin
+        assert (r_Rx_DV == 1'b1);
+      end
+    end
+
+/////////////////////////// Concurrent Assertions /////////////////////////////////////
+
+	// 1. Assertion for Idle State
+		property idle_state_check;
+			@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main == 3'b000 && r_Rx_Data == 1'b0) |=> (r_SM_Main == 3'b001);
+		endproperty
+			check_for_state:  assert property (idle_state_check);
+
+	// 2. Assertion for Start Bit Detection
+		property start_bit_detect_check;
+			@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main == 3'b000 && r_Rx_Data == 1'b0) |=> (r_SM_Main == 3'b001);
+		endproperty
+			check_for_Start_Bit: assert property (start_bit_detect_check);
+				
+  
+	// 3. Assertion for All Data Bits Received
+		property all_data_bits_received;
+			@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main == 3'b010 && r_Bit_Index == 7 && r_Clock_Count == CLKS_PER_BIT-1) |=> (r_SM_Main == 3'b011);
+		endproperty
+			check_all_data_bits: assert property (all_data_bits_received);	
+			
+	// 4. Assertion for Stop Bit Validation
+		property stop_bit_validation;
+			@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main == 3'b011 && r_Clock_Count == CLKS_PER_BIT-1) |=> (r_Rx_DV == 1'b1);
+		endproperty
+			check_stop_bit: assert property (stop_bit_validation);
+			
+	// 5. Assertion for Data Valid Pulse
+		property data_valid_pulse_check;
+			@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main == 3'b011 && r_Clock_Count == CLKS_PER_BIT-1) |=> (o_Rx_DV && $past(o_Rx_DV) == 0);
+		endproperty
+			check_data_valid_pulse: assert property (data_valid_pulse_check);
+	
+	// 6. Assertion for Cleanup State Transition
+		property cleanup_state_transition;
+			@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main == 3'b011 && r_Clock_Count == CLKS_PER_BIT-1) |=> (r_SM_Main == 3'b100);
+		endproperty
+			check_cleanup_transition: assert property (cleanup_state_transition);
+
+	// 7. Assertion for Return to Idle
+		property return_to_idle;
+			@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main == 3'b100) |=> (r_SM_Main == 3'b000);
+		endproperty
+			check_return_to_idle: assert property (return_to_idle);
+
+			
+	// 8. Assertion for o_Rx_Byte Validity
+	// Ensure that `o_Rx_Byte` correctly reflects the received data after `o_Rx_DV` is asserted.
+		property rx_byte_validity;
+			@(posedge i_Clock) disable iff (!rst)
+			(o_Rx_DV) |=> (o_Rx_Byte == r_Rx_Byte);
+		endproperty
+			check_rx_byte_validity: assert property (rx_byte_validity);		
+			
+	// 9. Assertion for Stable States
+	// Ensure no invalid state transitions occur.
+		property valid_state_transitions;
+			@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main inside {3'b000, 3'b001, 3'b010, 3'b011, 3'b100});
+		endproperty
+			check_valid_states: assert property (valid_state_transitions);		
+			
+	// 10. Assertion for Clock count reset correctly on start bit detection		
+	property start_bit_next_check;
+		@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main == 3'b000 && r_Rx_Data == 1'b0) |=> nexttime (r_SM_Main == 3'b001 );
+		endproperty
+			check_Clock_count_reset: assert property (start_bit_next_check);
+	
+	// 11. Assertion for o_Rx_DV asserted in the next cycle after entering s_CLEANUP	
+	property rx_dv_nexttime_check;
+		@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main == 3'b100) |=> nexttime (r_Rx_DV == 1'b0);
+		endproperty
+			check_entering_cleanup: assert property (rx_dv_nexttime_check);
+
+	// 12. Assertion for State machine eventually transition to s_CLEANUP	
+	property eventually_cleanup_check;
+		@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main == 3'b011 && r_Rx_Data == 1'b1) |-> ##[1:$] (r_SM_Main == 3'b100);
+		endproperty
+			check_fsm_cleanup : assert property (eventually_cleanup_check);
+
+
+
+
+endmodule

@@ -1,0 +1,43 @@
+module wrapper_sva  #(parameter CLKS_PER_BIT = 87)
+						(
+						input i_Clock,
+						input i_Tx_DV,
+						input rst,
+						input [7:0] i_Tx_Byte, 
+						input o_Tx_Done,
+						input o_Rx_DV,
+						input t_Rx_Serial,
+						input [7:0] o_Rx_Byte
+						);	
+						
+/////////////////////////// Assumptions /////////////////////////////////////
+
+
+	assume property (@(posedge i_Clock) disable iff(!rst)
+		(i_Tx_DV |-> ($past(i_Tx_DV, 1, 0) === 1'b0)));
+		
+
+/////////////////////////// Assertions /////////////////////////////////////
+
+
+	property tx_start;
+		@(posedge i_Clock) disable iff (!rst)
+		(i_Tx_DV) && (UART_TX_INST.r_SM_Main == 3'b000) |=> UART_TX_INST.r_SM_Main == 3'b001;
+	endproperty
+		assert property (tx_start);
+	
+	property data_propagation;
+		@(posedge i_Clock) disable iff (!rst)
+		(UART_TX_INST.o_Tx_Serial == UART_RX_INST.i_Rx_Serial);
+	endproperty
+		assert property (data_propagation);
+
+ 
+	property tx_to_rx_causal_flow;
+		logic [7:0] captured_Tx_Byte;
+		@(posedge i_Clock) disable iff (!rst)
+		(i_Tx_DV, captured_Tx_Byte = i_Tx_Byte) |-> ##[1:CLKS_PER_BIT * (1 + 8 + 1)] (o_Rx_DV && (o_Rx_Byte == captured_Tx_Byte));
+	endproperty
+		assert property (tx_to_rx_causal_flow);
+
+endmodule

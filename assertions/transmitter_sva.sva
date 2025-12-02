@@ -1,0 +1,144 @@
+module transmitter_sva  #(parameter CLKS_PER_BIT = 87)
+						(input i_Clock,
+						input i_Tx_DV,
+						input rst,
+						input [2:0] r_SM_Main,
+						input [7:0] i_Tx_Byte, 
+						input o_Tx_Active,
+						input reg  o_Tx_Serial,
+						input o_Tx_Done,
+						input logic [7:0] r_Clock_Count,
+						input logic [2:0] r_Bit_Index,
+						input logic [7:0] r_Tx_Data,
+						input r_Tx_Active,
+						input logic r_Tx_Done);	
+						
+
+
+
+/////////////////////////// Assumptions /////////////////////////////////////
+
+	assume property (@(posedge i_Clock) disable iff (!rst)
+		(i_Tx_DV |-> (!($past(i_Tx_DV)) && (r_SM_Main == 3'b000))));
+
+	assume property (@(posedge i_Clock) disable iff (!rst)
+	(i_Tx_DV |-> (r_SM_Main == 3'b000)));
+	
+	cover property (@(posedge i_Clock) disable iff (!rst) (r_Clock_Count == CLKS_PER_BIT - 1));
+	
+	
+/////////////////////////// Immediate Assertions /////////////////////////////////////
+	
+always @(posedge i_Clock or negedge rst) begin
+  if (!rst) begin
+    assert (r_SM_Main == 3'b000 && o_Tx_Serial == 1'b1 && r_Clock_Count == 0 &&
+            r_Bit_Index == 0 && r_Tx_Data == 8'b0 && r_Tx_Active == 1'b0);
+  end
+end
+
+
+always @(posedge i_Clock) begin
+  if (r_SM_Main == 3'b100) begin
+    assert (o_Tx_Done == 1'b1);
+  end
+end
+
+
+always @(posedge i_Clock) begin
+  if (r_SM_Main != 3'b000 && r_SM_Main != 3'b100) begin
+    assert (o_Tx_Active == 1'b1);
+  end
+end
+
+
+/////////////////////////// Concurrent Assertions /////////////////////////////////////
+
+	// Assertion 1: FSM should always be in a valid state
+		property p_valid_state;
+			@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main inside {3'b000, 3'b001, 3'b010, 3'b011, 3'b100});
+		endproperty
+			a_valid_state: assert property (p_valid_state);
+        
+	// Assertion 2:Transition from s_IDLE to s_TX_START_BIT only when i_Tx_DV is high
+		property p_start_bit_transition;
+			@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main == 3'b000 && i_Tx_DV == 1) |=> (r_SM_Main == 3'b001);
+		endproperty
+			a_start_bit_transition: assert property (p_start_bit_transition);
+
+    // Assertion 3: In s_TX_START_BIT, o_Tx_Serial should always be 0 (start bit)
+		property p_start_bit_serial;
+			@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main == 3'b001) |=> (o_Tx_Serial == 1'b0);
+		endproperty
+			a_start_bit_serial: assert property (p_start_bit_serial);
+	
+	// Assertion 4: r_Clock_Count should reset to 0 after reaching CLKS_PER_BIT-1 in each state
+		property p_clock_count_reset;
+			@(posedge i_Clock) disable iff (!rst)
+			(r_Clock_Count == CLKS_PER_BIT - 1) |=> (r_Clock_Count == 0);
+		endproperty
+			a_clock_count_reset: assert property (p_clock_count_reset);
+
+
+	// Assertion 5: r_SM_Main should transition to s_TX_DATA_BITS after s_TX_START_BIT is complete
+		property p_start_to_data_transition;
+			@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main == 3'b001 && r_Clock_Count == CLKS_PER_BIT - 1) |=> (r_SM_Main == 3'b010);
+		endproperty
+			a_start_to_data_transition: assert property (p_start_to_data_transition);
+			
+			
+	// Assertion 6: During s_TX_DATA_BITS, r_Bit_Index should increment correctly
+		property p_bit_index_increment;
+			@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main == 3'b010 && r_Clock_Count == CLKS_PER_BIT - 1 && r_Bit_Index < 7) |=> (r_Bit_Index == $past(r_Bit_Index) + 1);
+		endproperty
+			a_bit_index_increment: assert property (p_bit_index_increment);
+			
+			
+	// Assertion 7: In s_TX_STOP_BIT, o_Tx_Serial should always be 1 (stop bit)
+		property p_stop_bit_serial;
+			@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main == 3'b011) |=> (o_Tx_Serial == 1'b1);
+		endproperty
+			a_stop_bit_serial: assert property (p_stop_bit_serial);	
+			
+			
+    // Assertion 8: Transition to s_CLEANUP should set r_Tx_Done to 1
+		property p_cleanup_transition;
+			@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main == 3'b011 && r_Clock_Count == CLKS_PER_BIT - 1) |=> (r_SM_Main == 3'b100 && r_Tx_Done == 1'b1);
+		endproperty
+			a_cleanup_transition: assert property (p_cleanup_transition);
+
+
+    // Assertion 9: In s_IDLE, o_Tx_Serial should be 1 (idle state)
+		property p_idle_serial_high;
+			@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main == 3'b000) |=> (o_Tx_Serial == 1'b1);
+		endproperty
+			a_idle_serial_high: assert property (p_idle_serial_high);
+       
+
+	// Assertion 10: Transition to start bit
+		property start_bit_transition;
+			@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main == 3'b000 && i_Tx_DV == 1'b1) |=> nexttime (r_SM_Main == 3'b001);
+		endproperty
+			Transition_to_start_bit: assert property (start_bit_transition);
+		
+  
+  
+	// Assertion 11: stop_bit_eventually
+		property stop_bit_eventually;
+			@(posedge i_Clock) disable iff (!rst)
+			(r_SM_Main == 3'b010 && r_Bit_Index == 7) |=> ##[1:$] (r_SM_Main == 3'b011 && o_Tx_Serial == 1'b1);
+		endproperty
+			stop_eventually: assert property (stop_bit_eventually);
+
+
+
+
+endmodule
